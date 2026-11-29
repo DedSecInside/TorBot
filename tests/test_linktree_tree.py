@@ -7,7 +7,9 @@ These tests verify:
 - Saving to JSON and text formats
 - Classification and contact extraction integration
 """
+from contextlib import contextmanager
 import json
+import httpx
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -33,12 +35,12 @@ class FakeClient:
         self.responses = responses
         self.call_count = {}
 
-    def get(self, url: str) -> FakeResponse:
+    @contextmanager
+    def stream(self, method, url, **kwargs):
+        assert method == "GET"
         self.call_count[url] = self.call_count.get(url, 0) + 1
-        if url in self.responses:
-            return self.responses[url]
-        # Return a minimal response for unknown URLs
-        return FakeResponse(url, "<html><title>404</title></html>", 404)
+        result = self.responses.get(url, FakeResponse(url, "<title>404</title>", 404))
+        yield httpx.Response(result.status_code, text=result.text)
 
 
 def test_parse_hostname_extracts_domain():

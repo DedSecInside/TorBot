@@ -11,10 +11,9 @@ authors = [
 ]
 description = "TorBot is an OSINT tool for the dark web."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11.5"
 classifiers = [
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Operating System :: OS Independent",
@@ -37,7 +36,7 @@ dependencies = [
   "scikit-learn>=1.5.0",
   "scipy>=1.13.0",
   "six>=1.16.0",
-  "soupsieve>=2.8.4",
+  "soupsieve>=4.1.3",
   "termcolor>=2.4.0",
   "texttable>=1.7.0",
   "threadpoolctl>=3.5.0",

@@ -90,8 +90,10 @@ def execute_all(
 def fetch_html(
     client: httpx.Client, link: str, tree: LinkTree, save_html: bool = False
 ) -> None:
-    resp = client.get(url=link)
-    soup = BeautifulSoup(resp.text, "html.parser")
+    html = tree.root_html if link == tree.root else None
+    if html is None:
+        html = client.get(url=link).text
+    soup = BeautifulSoup(html, "html.parser")
 
     if save_html is False:
         print(f"""

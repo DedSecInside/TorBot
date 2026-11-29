@@ -48,8 +48,10 @@
 
 ### Dependencies
 - Tor (Optional)
-- Python 3.10+
+- Python 3.11.5+
 - pip
+
+The link crawler visits up to 100 distinct pages per crawl, including the starting URL and failed requests. It accepts up to 1 MiB per response and requests uncompressed HTML. Oversized or compressed child pages are recorded as failed.
 
 ## Quick start
 
