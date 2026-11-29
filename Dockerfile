@@ -1,5 +1,5 @@
-# Use an official Python 3.11.4 image as the base
-FROM python:3.11.4
+# Use an official Python 3.11 image as the base
+FROM python:3.11
 
 # Set a working directory within the container
 WORKDIR /app

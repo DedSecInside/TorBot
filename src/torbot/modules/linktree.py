@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+from collections import deque
 from datetime import datetime, timezone
 from time import monotonic
 from urllib import parse
@@ -16,7 +17,7 @@ import phonenumbers
 import validators
 from bs4 import BeautifulSoup
 from tabulate import tabulate
-from treelib import Node, Tree, exceptions
+from treelib import Node, Tree
 
 from .color import color
 from .config import project_root_directory
@@ -52,82 +53,91 @@ class LinkNode(Node):
 
 
 class LinkTree(Tree):
+    MAX_PAGES = 100
+    MAX_RESPONSE_BYTES = 1024 * 1024
+
     def __init__(self, url: str, depth: int, client: httpx.Client) -> None:
         super().__init__()
         self._url = url
         self._depth = depth
         self._client = client
+        self.root_html: str | None = None
         self.crawl_failures: list[dict] = []
 
     def load(self) -> None:
+        from torbot.crawl_result import failed_page
+
+        if self.root is not None:
+            return
         self.crawl_started_at = datetime.now(timezone.utc)
         self.crawl_started_monotonic = monotonic()
-        self._append_node(id=self._url, parent_id=None)
-        self._build_tree(url=self._url, depth=self._depth)
-
-    def _append_node(self, id: str, parent_id: str or None) -> None:
-        """
-        Creates a node for a tree using the given ID which corresponds to a URL.
-        If the parent_id is None, this will be considered a root node.
-        """
-        try:
-            resp = self._client.get(id)
-        except Exception as exc:
-            logging.warning("Skipping URL %s due to request error: %s", id, exc)
-            raise RequestError(str(exc)) from exc
-
-        if not getattr(resp, "text", None):
-            logging.warning("Skipping URL %s because the response body was empty", id)
-            raise RequestError("empty response")
-
-        soup = BeautifulSoup(resp.text, "html.parser")
-        title = (
-            soup.title.text.strip() if soup.title is not None else parse_hostname(id)
-        )
-        text = extract_visible_text(soup)
-        try:
-            [classification, accuracy] = classify(resp.text)
-            numbers = parse_phone_numbers(soup)
-            emails = parse_emails(soup)
-            data = LinkNode(
-                title,
-                id,
-                resp.status_code,
-                classification,
-                accuracy,
-                numbers,
-                emails,
-                text,
-            )
-            self.create_node(title, identifier=id, parent=parent_id, data=data)
-        except exceptions.DuplicatedNodeIdError:
-            logging.debug(f"found a duplicate URL {id}")
-
-    def _build_tree(self, url: str, depth: int) -> None:
-        """
-        Builds a tree from the root to the given depth.
-        """
-        if depth > 0:
-            depth -= 1
+        pending = deque([(self._url, None, 0)])
+        # Reserve a slot before enqueueing, including for requests that later fail.
+        visited = {self._request_key(self._url)}
+        while pending:
+            url, parent, depth = pending.popleft()
             try:
-                resp = self._client.get(url)
-            except Exception as exc:
-                logging.warning("Skipping subtree from %s due to request error: %s", url, exc)
-                return
+                html, status = self._fetch_page(url)
+            except RequestError as exc:
+                if parent is None:
+                    raise
+                self.crawl_failures.append(failed_page(url, parent, depth, exc))
+                continue
 
-            children = parse_links(resp.text)
+            soup = BeautifulSoup(html, "html.parser")
+            title = soup.title.text.strip() if soup.title else parse_hostname(url)
+            classification, accuracy = classify(html)
+            children = []
+            if depth < self._depth and len(visited) < self.MAX_PAGES:
+                children = parse_links(soup)
+            text = extract_visible_text(soup)
+            data = LinkNode(
+                title, url, status, classification, accuracy,
+                parse_phone_numbers(soup), parse_emails(soup), text,
+            )
+            self.create_node(title, identifier=url, parent=parent, data=data)
+            if parent is None:
+                self.root_html = html
+
             for child in children:
-                try:
-                    self._append_node(id=child, parent_id=url)
-                    self._build_tree(url=child, depth=depth)
-                except RequestError as exc:
-                    from torbot.crawl_result import failed_page
-
-                    parent_depth = self.depth(url)
-                    self.crawl_failures.append(
-                        failed_page(child, url, parent_depth + 1, exc)
-                    )
+                key = self._request_key(child)
+                if key in visited:
                     continue
+                visited.add(key)
+                pending.append((child, url, depth + 1))
+                if len(visited) >= self.MAX_PAGES:
+                    break
+
+    @staticmethod
+    def _request_key(url: str) -> httpx.URL | str:
+        # HTTPX normalizes host and port. raw_path preserves path escapes and
+        # query strings while treating an empty HTTP path as "/".
+        try:
+            target = httpx.URL(url)
+        except httpx.InvalidURL:
+            return url
+        return target.copy_with(fragment=None, raw_path=target.raw_path)
+
+    def _fetch_page(self, url: str) -> tuple[str, int]:
+        try:
+            with self._client.stream(
+                "GET", url, headers={"Accept-Encoding": "identity"}, follow_redirects=False
+            ) as response:
+                # Reject unsolicited compression before HTTPX can inflate a chunk.
+                if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+                    raise RequestError("unsupported compressed response")
+                body = bytearray()
+                for chunk in response.iter_bytes():
+                    if len(chunk) > self.MAX_RESPONSE_BYTES - len(body):
+                        raise RequestError("response exceeds crawl byte limit")
+                    body.extend(chunk)
+                if not body:
+                    raise RequestError("empty response")
+                encoding = response.encoding or "utf-8"
+                return body.decode(encoding, errors="replace"), response.status_code
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            logging.warning("Skipping URL %s due to request error: %s", url, exc)
+            raise RequestError(str(exc)) from exc
 
     def to_crawl_result(
         self,
@@ -247,14 +257,14 @@ def extract_visible_text(soup: BeautifulSoup, *, limit: int = 50_000) -> str:
     return text[:limit]
 
 
-def parse_links(html: str, base_url: str | None = None) -> list[str]:
+def parse_links(html: str | BeautifulSoup, base_url: str | None = None) -> list[str]:
     """
     Finds all anchor tags and parses the href attribute.
 
     Relative links are resolved against the page URL when a base URL is provided.
     Only absolute http(s) links are returned.
     """
-    soup = BeautifulSoup(html, "html.parser")
+    soup = html if isinstance(html, BeautifulSoup) else BeautifulSoup(html, "html.parser")
     links = []
     for tag in soup.find_all("a"):
         href = tag.get("href")
