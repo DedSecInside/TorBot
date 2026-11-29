@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "torbot"
-version = "4.3.1"
+version = "4.4.0"
 authors = [
     { name="Akeem King", email="akeemtlking@gmail.com" },
     { name="PS Narayanan", email="thepsnarayanan@gmail.com" },
