@@ -2,6 +2,16 @@
 --------------------
 All notable changes to this project will be documented in this file.
 
+## 4.4.0 - 2026-11-29
+
+### Security
+- Limit link traversal to 100 distinct requests per crawl, including the root and failed attempts. Deduplicate URLs before fetching and reuse fetched HTML for link discovery and root HTML export.
+- Stream up to 1 MiB per response. Reject oversized pages and unsolicited compressed responses before parsing.
+- Upgrade Soup Sieve to 4.1.3 to address the four advisories affecting the previously pinned version.
+
+### Compatibility
+- TorBot now requires Python 3.11.5 or newer.
+
 ## 4.3.1 - 2026-11-12
 
 ### Added
