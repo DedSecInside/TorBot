@@ -205,10 +205,16 @@ def get_dot_git(client: httpx.Client, target: str, response: str) -> None:
 def _response_text(response: httpx.Response | str) -> str:
     """Page text from an httpx response, or the string itself.
 
-    Percent-escapes are decoded, so an address that only appears in an
-    encoded link (``bitcoin%3A1A1z...``, ``nano%3Anano_...``) is found too.
+    The body is decoded with ``decode_body``, so an unusable declared
+    charset does not stop the address checks. Percent-escapes are decoded,
+    so an address that only appears in an encoded link
+    (``bitcoin%3A1A1z...``, ``nano%3Anano_...``) is found too.
     """
-    text = response.text if isinstance(response, httpx.Response) else str(response)
+    text = (
+        decode_body(response, response.content)
+        if isinstance(response, httpx.Response)
+        else str(response)
+    )
     return unquote(text)
 
 

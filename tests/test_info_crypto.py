@@ -114,3 +114,16 @@ def test_addresses_in_url_encoded_links(capsys):
     out = capsys.readouterr().out
     assert f"BTC:  {SATOSHI}" in out
     assert f"XNO:  {GENESIS}" in out
+
+
+def test_address_checks_survive_an_unusable_charset(capsys):
+    response = httpx.Response(
+        200,
+        headers={"Content-Type": "text/html; charset=base64"},
+        content=f"<p>{SATOSHI} {GENESIS}</p>".encode(),
+    )
+    get_bitcoin_address(None, "http://example.onion", response)
+    get_nano_address(None, "http://example.onion", response)
+    out = capsys.readouterr().out
+    assert f"BTC:  {SATOSHI}" in out
+    assert f"XNO:  {GENESIS}" in out
