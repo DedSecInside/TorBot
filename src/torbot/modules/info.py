@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup
 from termcolor import cprint
 
 from torbot.modules.linktree import LinkTree
+from torbot.modules.parsing import parse_html
 
 keys = set()  # high entropy strings, prolly secret keys
 files = set()  # pdf, css, png etc.
@@ -67,7 +68,7 @@ def execute_all(
     """
 
     resp = client.get(url=link)
-    soup = BeautifulSoup(resp.text, "html.parser")
+    soup = parse_html(resp.text)
     validation_functions = [
         get_robots_txt,
         get_dot_git,
@@ -93,7 +94,7 @@ def fetch_html(
     html = tree.root_html if link == tree.root else None
     if html is None:
         html = client.get(url=link).text
-    soup = BeautifulSoup(html, "html.parser")
+    soup = parse_html(html)
 
     if save_html is False:
         print(f"""
