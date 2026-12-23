@@ -3,11 +3,12 @@ Module that contains methods for collecting all relevant data from links,
 and saving data to file.
 """
 
+import hashlib
 import re
 import httpx
 import logging
 
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from bs4 import BeautifulSoup
 from termcolor import cprint
 
@@ -78,6 +79,7 @@ def execute_all(
         get_intel,
         get_dot_htaccess,
         get_bitcoin_address,
+        get_nano_address,
     ]
     for validate_func in validation_functions:
         try:
@@ -200,17 +202,128 @@ def get_dot_git(client: httpx.Client, target: str, response: str) -> None:
         cprint("NO .git folder found", "blue")
 
 
-def get_bitcoin_address(client: httpx.Client, target: str, response: str) -> None:
+def _response_text(response: httpx.Response | str) -> str:
+    """Page text from an httpx response, or the string itself.
+
+    The body is decoded with ``decode_body``, so an unusable declared
+    charset does not stop the address checks. Percent-escapes are decoded,
+    so an address that only appears in an encoded link
+    (``bitcoin%3A1A1z...``, ``nano%3Anano_...``) is found too.
+    """
+    text = (
+        decode_body(response, response.content)
+        if isinstance(response, httpx.Response)
+        else str(response)
+    )
+    return unquote(text)
+
+
+BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+BITCOIN_ADDRESS = re.compile(
+    r"(?<![A-Za-z0-9])[13][a-km-zA-HJ-NP-Z1-9]{25,34}(?![A-Za-z0-9])"
+)
+
+
+def is_valid_bitcoin_address(address: str) -> bool:
+    """Check a legacy Bitcoin address (P2PKH or P2SH): Base58Check.
+
+    The decoded address is 25 bytes: a version byte (0x00 for addresses
+    starting with 1, 0x05 for 3), the 20-byte hash, then the first 4 bytes
+    of the double SHA-256 of the first 21 bytes.
+    """
+    if not BITCOIN_ADDRESS.fullmatch(address):
+        return False
+    value = 0
+    for char in address:
+        value = value * 58 + BASE58_ALPHABET.index(char)
+    leading_zeros = len(address) - len(address.lstrip("1"))
+    body = value.to_bytes((value.bit_length() + 7) // 8, "big") if value else b""
+    raw = b"\x00" * leading_zeros + body
+    if len(raw) != 25 or raw[0] not in (0x00, 0x05):
+        return False
+    digest = hashlib.sha256(hashlib.sha256(raw[:21]).digest()).digest()
+    return digest[:4] == raw[21:]
+
+
+def find_bitcoin_addresses(text: str) -> list[str]:
+    """Bitcoin addresses in a page, valid checksum only, in order of appearance."""
+    found = []
+    for address in BITCOIN_ADDRESS.findall(text):
+        if address not in found and is_valid_bitcoin_address(address):
+            found.append(address)
+    return found
+
+
+def get_bitcoin_address(
+    client: httpx.Client, target: str, response: httpx.Response | str
+) -> None:
     """Check link for Bitcoin addresses, and if found, print.
+
+    Only addresses with a valid Base58Check checksum are reported, each once.
 
     Args:
         target (str): URL to be checked.
         response (object): Response object containing data to check.
     """
-    bitcoins = re.findall(r"^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$", response)
+    bitcoins = find_bitcoin_addresses(_response_text(response))
     print("BTC FOUND: ", len(bitcoins))
     for bitcoin in bitcoins:
         print("BTC: ", bitcoin)
+
+
+NANO_ALPHABET = "13456789abcdefghijkmnopqrstuwxyz"
+NANO_ADDRESS = re.compile(
+    r"(?<![A-Za-z0-9_])(?:nano|xrb)_[13][13-9a-km-uw-z]{59}(?![A-Za-z0-9_])"
+)
+
+
+def _nano_base32_decode(text: str) -> int:
+    value = 0
+    for char in text:
+        value = (value << 5) | NANO_ALPHABET.index(char)
+    return value
+
+
+def is_valid_nano_address(address: str) -> bool:
+    """Check a Nano (XNO) address: format and blake2b checksum.
+
+    The 60 characters after the prefix hold 4 zero bits and the 256-bit
+    public key (52 characters), then a 40-bit checksum (8 characters): the
+    5-byte blake2b hash of the public key, byte-reversed.
+    """
+    if not NANO_ADDRESS.fullmatch(address):
+        return False
+    body = address.split("_", 1)[1]
+    key = _nano_base32_decode(body[:52]).to_bytes(32, "big")
+    checksum = _nano_base32_decode(body[52:]).to_bytes(5, "big")
+    return hashlib.blake2b(key, digest_size=5).digest()[::-1] == checksum
+
+
+def find_nano_addresses(text: str) -> list[str]:
+    """Nano addresses in a page, valid checksum only, in order of appearance."""
+    found = []
+    for address in NANO_ADDRESS.findall(text):
+        if address not in found and is_valid_nano_address(address):
+            found.append(address)
+    return found
+
+
+def get_nano_address(
+    client: httpx.Client, target: str, response: httpx.Response | str
+) -> None:
+    """Check link for Nano (XNO) addresses, and if found, print.
+
+    Only addresses whose checksum matches are reported, so random strings
+    that happen to look like an address are left out. Nothing is looked up.
+
+    Args:
+        target (str): URL to be checked.
+        response (object): Response object containing data to check.
+    """
+    addresses = find_nano_addresses(_response_text(response))
+    print("XNO FOUND: ", len(addresses))
+    for address in addresses:
+        print("XNO: ", address)
 
 
 def get_dot_svn(client: httpx.Client, target: str, response: str) -> None:
