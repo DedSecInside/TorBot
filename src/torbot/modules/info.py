@@ -8,7 +8,7 @@ import re
 import httpx
 import logging
 
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from bs4 import BeautifulSoup
 from termcolor import cprint
 
@@ -182,22 +182,64 @@ def get_dot_git(client: httpx.Client, target: str, response: str) -> None:
         cprint("NO .git folder found", "blue")
 
 
-def _response_text(response) -> str:
-    """Page text from an httpx response, or the string itself."""
-    return response.text if isinstance(response, httpx.Response) else str(response)
+def _response_text(response: httpx.Response | str) -> str:
+    """Page text from an httpx response, or the string itself.
+
+    Percent-escapes are decoded, so an address that only appears in an
+    encoded link (``bitcoin%3A1A1z...``, ``nano%3Anano_...``) is found too.
+    """
+    text = response.text if isinstance(response, httpx.Response) else str(response)
+    return unquote(text)
 
 
-def get_bitcoin_address(client: httpx.Client, target: str, response: str) -> None:
+BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+BITCOIN_ADDRESS = re.compile(
+    r"(?<![A-Za-z0-9])[13][a-km-zA-HJ-NP-Z1-9]{25,34}(?![A-Za-z0-9])"
+)
+
+
+def is_valid_bitcoin_address(address: str) -> bool:
+    """Check a legacy Bitcoin address (P2PKH or P2SH): Base58Check.
+
+    The decoded address is 25 bytes: a version byte (0x00 for addresses
+    starting with 1, 0x05 for 3), the 20-byte hash, then the first 4 bytes
+    of the double SHA-256 of the first 21 bytes.
+    """
+    if not BITCOIN_ADDRESS.fullmatch(address):
+        return False
+    value = 0
+    for char in address:
+        value = value * 58 + BASE58_ALPHABET.index(char)
+    leading_zeros = len(address) - len(address.lstrip("1"))
+    body = value.to_bytes((value.bit_length() + 7) // 8, "big") if value else b""
+    raw = b"\x00" * leading_zeros + body
+    if len(raw) != 25 or raw[0] not in (0x00, 0x05):
+        return False
+    digest = hashlib.sha256(hashlib.sha256(raw[:21]).digest()).digest()
+    return digest[:4] == raw[21:]
+
+
+def find_bitcoin_addresses(text: str) -> list[str]:
+    """Bitcoin addresses in a page, valid checksum only, in order of appearance."""
+    found = []
+    for address in BITCOIN_ADDRESS.findall(text):
+        if address not in found and is_valid_bitcoin_address(address):
+            found.append(address)
+    return found
+
+
+def get_bitcoin_address(
+    client: httpx.Client, target: str, response: httpx.Response | str
+) -> None:
     """Check link for Bitcoin addresses, and if found, print.
+
+    Only addresses with a valid Base58Check checksum are reported, each once.
 
     Args:
         target (str): URL to be checked.
         response (object): Response object containing data to check.
     """
-    bitcoins = re.findall(
-        r"(?<![A-Za-z0-9])[13][a-km-zA-HJ-NP-Z1-9]{25,34}(?![A-Za-z0-9])",
-        _response_text(response),
-    )
+    bitcoins = find_bitcoin_addresses(_response_text(response))
     print("BTC FOUND: ", len(bitcoins))
     for bitcoin in bitcoins:
         print("BTC: ", bitcoin)
@@ -240,7 +282,9 @@ def find_nano_addresses(text: str) -> list[str]:
     return found
 
 
-def get_nano_address(client: httpx.Client, target: str, response: str) -> None:
+def get_nano_address(
+    client: httpx.Client, target: str, response: httpx.Response | str
+) -> None:
     """Check link for Nano (XNO) addresses, and if found, print.
 
     Only addresses whose checksum matches are reported, so random strings
