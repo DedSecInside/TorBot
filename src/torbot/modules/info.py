@@ -104,7 +104,7 @@ def fetch_html(
     else:  # save_html is True
         file_name = tree._get_tree_file_name()
         print(f"SAVED to {file_name}.html\n\n")
-        with open(f"{file_name}.html", "w+") as f:
+        with open(f"{file_name}.html", "w+",encoding="utf-8") as f:
             f.write(str(soup))
 
 
