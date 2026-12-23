@@ -2,6 +2,13 @@
 --------------------
 All notable changes to this project will be documented in this file.
 
+## 4.4.1 - 2026-12-23
+
+### Fixed
+- A page containing lone surrogate code points, from a numeric reference such as `&#xD800;` or a charset such as UTF-7, no longer stops the crawl. They are replaced with U+FFFD.
+- A server declaring a charset that cannot decode a page, such as `base64` or `idna`, no longer stops the crawl, `--info`, or HTML export. The page is decoded as UTF-8 instead.
+- `--info` now prints the email addresses and AWS hosts found on a page, instead of `Error`. The extraction runs in linear time on long input.
+
 ## 4.4.0 - 2026-11-29
 
 ### Security

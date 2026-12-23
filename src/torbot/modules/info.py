@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup
 from termcolor import cprint
 
 from torbot.modules.linktree import LinkTree
+from torbot.modules.parsing import decode_body, parse_html
 
 keys = set()  # high entropy strings, prolly secret keys
 files = set()  # pdf, css, png etc.
@@ -25,6 +26,8 @@ external = set()  # urls that don't belong to the target i.e. out-of-scope
 fuzzable = set()  # urls that have get params in them e.g. example.com/page.php?id=2
 endpoints = set()  # urls found from javascript files
 processed = set()  # urls that have been crawled
+
+INTEL_TOKEN = re.compile(r"[\w.@-]+")
 
 everything = []
 bad_intel = set()  # unclean intel urls
@@ -68,7 +71,7 @@ def execute_all(
     """
 
     resp = client.get(url=link)
-    soup = BeautifulSoup(resp.text, "html.parser")
+    soup = parse_html(decode_body(resp, resp.content))
     validation_functions = [
         get_robots_txt,
         get_dot_git,
@@ -94,8 +97,9 @@ def fetch_html(
 ) -> None:
     html = tree.root_html if link == tree.root else None
     if html is None:
-        html = client.get(url=link).text
-    soup = BeautifulSoup(html, "html.parser")
+        resp = client.get(url=link)
+        html = decode_body(resp, resp.content)
+    soup = parse_html(html)
 
     if save_html is False:
         print(f"""
@@ -138,7 +142,7 @@ def get_robots_txt(client: httpx.Client, target: str, response: str) -> None:
     client.get(target + "robots.txt")
     print(target + "robots.txt")
 
-    matches = re.findall(r"Allow: (.*)|Disallow: (.*)", response.text)
+    matches = re.findall(r"Allow: (.*)|Disallow: (.*)", decode_body(response, response.content))
     for match in matches:
         match = "".join(match)
         if "*" not in match:
@@ -148,20 +152,36 @@ def get_robots_txt(client: httpx.Client, target: str, response: str) -> None:
         print(robots)
 
 
-def get_intel(client: httpx.Client, url: str, response: str) -> None:
-    """Check link for intel, and if found, add link to intel dataset,
-    including but not limited to website accounts and AWS buckets.
+def find_intel(text: str) -> list[str]:
+    """Email addresses and AWS hosts in a page, in order of appearance.
+
+    Splits the page into tokens and checks each one, which stays linear on
+    long untrusted input.
+    """
+    found = {}
+    for token in INTEL_TOKEN.findall(text):
+        token = token.strip(".-")
+        local, at, domain = token.partition("@")
+        is_email = bool(local) and "." in domain and "@" not in domain
+        is_aws_host = not at and token.lower().endswith(".amazonaws.com")
+        if is_email or is_aws_host:
+            found[token] = None
+    return list(found)
+
+
+def get_intel(client: httpx.Client, url: str, response: httpx.Response) -> None:
+    """Check link for intel, and if found, add it to the intel dataset and
+    print it: email addresses and AWS hosts such as S3 buckets.
 
     Args:
-        target (str): URL to be checked.
-        response (object): Response object containing data to check.
+        url (str): URL to be checked.
+        response (httpx.Response): Response object containing data to check.
     """
-    intel = set()
-    regex = r"""([\w\.-]+s[\w\.-]+\.amazonaws\.com)|([\w\.-]+@[\w\.-]+\.[\.\w]+)"""
-    matches = re.findall(regex, response)
-    print("Intel\n--------\n\n")
+    matches = find_intel(decode_body(response, response.content))
+    intel.update(matches)
+    print("INTEL FOUND: ", len(matches))
     for match in matches:
-        intel.add(match)
+        print("INTEL: ", match)
 
 
 def get_dot_git(client: httpx.Client, target: str, response: str) -> None:
