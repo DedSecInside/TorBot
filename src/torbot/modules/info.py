@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 from termcolor import cprint
 
 from torbot.modules.linktree import LinkTree
-from torbot.modules.parsing import parse_html
+from torbot.modules.parsing import decode_body, parse_html
 
 keys = set()  # high entropy strings, prolly secret keys
 files = set()  # pdf, css, png etc.
@@ -68,7 +68,7 @@ def execute_all(
     """
 
     resp = client.get(url=link)
-    soup = parse_html(resp.text)
+    soup = parse_html(decode_body(resp, resp.content))
     validation_functions = [
         get_robots_txt,
         get_dot_git,
@@ -93,7 +93,8 @@ def fetch_html(
 ) -> None:
     html = tree.root_html if link == tree.root else None
     if html is None:
-        html = client.get(url=link).text
+        resp = client.get(url=link)
+        html = decode_body(resp, resp.content)
     soup = parse_html(html)
 
     if save_html is False:
@@ -137,7 +138,7 @@ def get_robots_txt(client: httpx.Client, target: str, response: str) -> None:
     client.get(target + "robots.txt")
     print(target + "robots.txt")
 
-    matches = re.findall(r"Allow: (.*)|Disallow: (.*)", response.text)
+    matches = re.findall(r"Allow: (.*)|Disallow: (.*)", decode_body(response, response.content))
     for match in matches:
         match = "".join(match)
         if "*" not in match:
