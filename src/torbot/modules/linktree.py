@@ -22,6 +22,7 @@ from treelib import Node, Tree
 from .color import color
 from .config import project_root_directory
 from .nlp.main import classify
+from .parsing import parse_html, replace_surrogates
 
 
 class RequestError(Exception):
@@ -84,7 +85,7 @@ class LinkTree(Tree):
                 self.crawl_failures.append(failed_page(url, parent, depth, exc))
                 continue
 
-            soup = BeautifulSoup(html, "html.parser")
+            soup = parse_html(html)
             title = soup.title.text.strip() if soup.title else parse_hostname(url)
             classification, accuracy = classify(html)
             children = []
@@ -134,7 +135,8 @@ class LinkTree(Tree):
                 if not body:
                     raise RequestError("empty response")
                 encoding = response.encoding or "utf-8"
-                return body.decode(encoding, errors="replace"), response.status_code
+                html = body.decode(encoding, errors="replace")
+                return replace_surrogates(html), response.status_code
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             logging.warning("Skipping URL %s due to request error: %s", url, exc)
             raise RequestError(str(exc)) from exc
