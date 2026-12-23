@@ -26,6 +26,8 @@ fuzzable = set()  # urls that have get params in them e.g. example.com/page.php?
 endpoints = set()  # urls found from javascript files
 processed = set()  # urls that have been crawled
 
+INTEL_TOKEN = re.compile(r"[\w.@-]+")
+
 everything = []
 bad_intel = set()  # unclean intel urls
 bad_scripts = set()  # unclean javascript file urls
@@ -148,20 +150,36 @@ def get_robots_txt(client: httpx.Client, target: str, response: str) -> None:
         print(robots)
 
 
-def get_intel(client: httpx.Client, url: str, response: str) -> None:
-    """Check link for intel, and if found, add link to intel dataset,
-    including but not limited to website accounts and AWS buckets.
+def find_intel(text: str) -> list[str]:
+    """Email addresses and AWS hosts in a page, in order of appearance.
+
+    Splits the page into tokens and checks each one, which stays linear on
+    long untrusted input.
+    """
+    found = {}
+    for token in INTEL_TOKEN.findall(text):
+        token = token.strip(".-")
+        local, at, domain = token.partition("@")
+        is_email = bool(local) and "." in domain and "@" not in domain
+        is_aws_host = not at and token.lower().endswith(".amazonaws.com")
+        if is_email or is_aws_host:
+            found[token] = None
+    return list(found)
+
+
+def get_intel(client: httpx.Client, url: str, response: httpx.Response) -> None:
+    """Check link for intel, and if found, add it to the intel dataset and
+    print it: email addresses and AWS hosts such as S3 buckets.
 
     Args:
-        target (str): URL to be checked.
-        response (object): Response object containing data to check.
+        url (str): URL to be checked.
+        response (httpx.Response): Response object containing data to check.
     """
-    intel = set()
-    regex = r"""([\w\.-]+s[\w\.-]+\.amazonaws\.com)|([\w\.-]+@[\w\.-]+\.[\.\w]+)"""
-    matches = re.findall(regex, response)
-    print("Intel\n--------\n\n")
+    matches = find_intel(decode_body(response, response.content))
+    intel.update(matches)
+    print("INTEL FOUND: ", len(matches))
     for match in matches:
-        intel.add(match)
+        print("INTEL: ", match)
 
 
 def get_dot_git(client: httpx.Client, target: str, response: str) -> None:
