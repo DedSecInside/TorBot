@@ -8,6 +8,7 @@ from torbot.modules.info import (
     get_nano_address,
     is_valid_bitcoin_address,
     is_valid_nano_address,
+    is_valid_segwit_address,
 )
 
 # Nano genesis account and the all-zero "burn" account
@@ -17,6 +18,10 @@ BURN = "nano_1111111111111111111111111111111111111111111111111111hifc8npp"
 SATOSHI = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"
 # P2SH example address from BIP 13 / the Bitcoin wiki
 P2SH = "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"
+# Native SegWit examples from BIP 173 (P2WPKH, P2WSH) and BIP 350 (Taproot)
+P2WPKH = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+P2WSH = "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3"
+P2TR = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"
 
 
 def test_valid_nano_addresses():
@@ -127,3 +132,79 @@ def test_address_checks_survive_an_unusable_charset(capsys):
     out = capsys.readouterr().out
     assert f"BTC:  {SATOSHI}" in out
     assert f"XNO:  {GENESIS}" in out
+
+
+def test_valid_segwit_addresses():
+    # Mainnet valid vectors of BIP 173 and BIP 350
+    for address in (
+        P2WPKH,
+        P2WSH,
+        P2TR,
+        "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",
+        "bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kt5nd6y",
+        "BC1SW50QGDZ25J",
+        "bc1zw508d6qejxtdg4y5r3zarvaryvaxxpcs",
+    ):
+        assert is_valid_segwit_address(address), address
+
+
+def test_invalid_segwit_addresses():
+    # Mainnet invalid vectors of BIP 173 and BIP 350
+    for address in (
+        "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5",  # checksum
+        "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd",  # v1 with bech32
+        "BC1S0XLXVLHEMJA6C4DQV22UAPCTQUPFHLXM9H8Z3K2E72Q4K9HCZ7VQ54WELL",  # v16 with bech32
+        "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kemeawh",  # v0 with bech32m
+        "bc1p38j9r5y49hruaue7wxjce0updqjuyyx0kh56v8s25huc6995vvpql3jow4",  # "o" in checksum
+        "BC130XLXVLHEMJA6C4DQV22UAPCTQUPFHLXM9H8Z3K2E72Q4K9HCZ7VQ7ZWS8R",  # version 17
+        "bc1pw5dgrnzv",  # 1-byte program
+        "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7v8n0nx0muaewav253zgeav",  # 41 bytes
+        "BC1QR508D6QEJXTDG4Y5R3ZARVARYV98GJ9P",  # v0 with 16 bytes
+        "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7v07qwwzcrf",  # padding > 4 bits
+        "bc1gmk9yu",  # empty data
+        "bc1qW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4",  # mixed case
+        "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7",  # testnet
+        "",
+    ):
+        assert not is_valid_segwit_address(address), address
+
+
+def test_find_bitcoin_addresses_includes_segwit_in_page_order():
+    html = (
+        f"<p>{P2TR}</p><a href='bitcoin:{SATOSHI}'>{SATOSHI}</a>"
+        f" {P2WPKH.upper()} {P2WPKH} {P2WSH[:-1]}q"
+        " bc1qW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4"
+        f" x{P2WSH} {P2WSH}"
+    )
+    assert find_bitcoin_addresses(html) == [P2TR, SATOSHI, P2WPKH, P2WSH]
+
+
+def test_get_bitcoin_address_reports_segwit(capsys):
+    page = f"<a href='bitcoin%3A{P2TR}'>pay</a> {P2WPKH}"
+    get_bitcoin_address(None, "http://example.onion", page)
+    out = capsys.readouterr().out
+    assert "BTC FOUND:  2" in out
+    assert f"BTC:  {P2TR}" in out
+    assert f"BTC:  {P2WPKH}" in out
+
+
+def test_many_distinct_addresses_each_once_in_order():
+    import hashlib
+
+    from torbot.modules.info import BASE58_ALPHABET
+
+    def base58check(payload: bytes) -> str:
+        raw = payload + hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
+        value = int.from_bytes(raw, "big")
+        out = ""
+        while value:
+            value, rem = divmod(value, 58)
+            out = BASE58_ALPHABET[rem] + out
+        return "1" * (len(raw) - len(raw.lstrip(b"\x00"))) + out
+
+    addresses = [
+        base58check(b"\x00" + hashlib.sha256(str(i).encode()).digest()[:20])
+        for i in range(2000)
+    ]
+    page = " ".join(addresses * 2)
+    assert find_bitcoin_addresses(page) == addresses

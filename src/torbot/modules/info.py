@@ -245,13 +245,92 @@ def is_valid_bitcoin_address(address: str) -> bool:
     return digest[:4] == raw[21:]
 
 
-def find_bitcoin_addresses(text: str) -> list[str]:
-    """Bitcoin addresses in a page, valid checksum only, in order of appearance."""
+BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+# One case only: BIP 173 forbids mixed case. The data part after "bc1" is
+# 11 to 71 characters: a witness version, a 2- to 40-byte program and a
+# 6-character checksum.
+SEGWIT_ADDRESS = re.compile(
+    r"(?<![A-Za-z0-9])"
+    r"(?:bc1[02-9ac-hj-np-z]{11,71}|BC1[02-9AC-HJ-NP-Z]{11,71})"
+    r"(?![A-Za-z0-9])"
+)
+BECH32_CONST = 1
+BECH32M_CONST = 0x2BC830A3
+
+
+def _bech32_polymod(values: list[int]) -> int:
+    generator = (0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)
+    checksum = 1
+    for value in values:
+        top = checksum >> 25
+        checksum = (checksum & 0x1FFFFFF) << 5 ^ value
+        for i in range(5):
+            checksum ^= generator[i] if (top >> i) & 1 else 0
+    return checksum
+
+
+def is_valid_segwit_address(address: str) -> bool:
+    """Check a native SegWit Bitcoin address (bc1...): BIP 173 and BIP 350.
+
+    Version 0 (P2WPKH, P2WSH) must use the bech32 checksum and a 20- or
+    32-byte program; versions 1 to 16 (Taproot and later) must use bech32m
+    and a 2- to 40-byte program.
+    """
+    if not SEGWIT_ADDRESS.fullmatch(address):
+        return False
+    data = [BECH32_CHARSET.index(char) for char in address[3:].lower()]
+    hrp = [ord(char) >> 5 for char in "bc"] + [0] + [ord(char) & 31 for char in "bc"]
+    const = _bech32_polymod(hrp + data)
+    version, program5 = data[0], data[1:-6]
+    if version > 16:
+        return False
+    if const != (BECH32_CONST if version == 0 else BECH32M_CONST):
+        return False
+    acc = bits = 0
+    program = []
+    for value in program5:
+        acc = (acc << 5) | value
+        bits += 5
+        if bits >= 8:
+            bits -= 8
+            program.append((acc >> bits) & 0xFF)
+    if bits >= 5 or (acc << (8 - bits)) & 0xFF:
+        return False
+    if not 2 <= len(program) <= 40:
+        return False
+    return version != 0 or len(program) in (20, 32)
+
+
+def _unique(addresses, is_valid) -> list[str]:
+    """Valid addresses, each once, in the order given."""
+    seen = set()
     found = []
-    for address in BITCOIN_ADDRESS.findall(text):
-        if address not in found and is_valid_bitcoin_address(address):
-            found.append(address)
+    for address in addresses:
+        if address not in seen:
+            seen.add(address)
+            if is_valid(address):
+                found.append(address)
     return found
+
+
+def find_bitcoin_addresses(text: str) -> list[str]:
+    """Bitcoin addresses in a page, valid checksum only, in order of appearance.
+
+    Legacy (1..., 3...) and native SegWit (bc1...) addresses are found. A
+    SegWit address is reported in lower case, so ``BC1Q...`` and ``bc1q...``
+    count once.
+    """
+    matches = sorted(
+        [(m.start(), m.group()) for m in BITCOIN_ADDRESS.finditer(text)]
+        + [(m.start(), m.group().lower()) for m in SEGWIT_ADDRESS.finditer(text)]
+    )
+    return _unique((address for _, address in matches), _is_valid_bitcoin)
+
+
+def _is_valid_bitcoin(address: str) -> bool:
+    if address.startswith("bc1"):
+        return is_valid_segwit_address(address)
+    return is_valid_bitcoin_address(address)
 
 
 def get_bitcoin_address(
@@ -259,7 +338,8 @@ def get_bitcoin_address(
 ) -> None:
     """Check link for Bitcoin addresses, and if found, print.
 
-    Only addresses with a valid Base58Check checksum are reported, each once.
+    Only addresses with a valid checksum (Base58Check, or bech32/bech32m for
+    bc1 addresses) are reported, each once.
 
     Args:
         target (str): URL to be checked.
@@ -301,11 +381,7 @@ def is_valid_nano_address(address: str) -> bool:
 
 def find_nano_addresses(text: str) -> list[str]:
     """Nano addresses in a page, valid checksum only, in order of appearance."""
-    found = []
-    for address in NANO_ADDRESS.findall(text):
-        if address not in found and is_valid_nano_address(address):
-            found.append(address)
-    return found
+    return _unique(NANO_ADDRESS.findall(text), is_valid_nano_address)
 
 
 def get_nano_address(
