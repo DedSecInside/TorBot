@@ -129,27 +129,50 @@ def display_headers(response):
         print("*", key, ":", val)
 
 
-def get_robots_txt(client: httpx.Client, target: str, response: str) -> None:
-    """Check link for Robot.txt, and if found, add link to robots dataset.
+ROBOTS_RULE = re.compile(r"^[ \t]*(?:allow|disallow)[ \t]*:[ \t]*([^#\s]*)", re.I | re.M)
+
+
+def find_robots_paths(text: str) -> list[str]:
+    """Paths named by ``Allow``/``Disallow`` rules in a robots.txt body.
+
+    Field names are matched case-insensitively, as robots.txt allows
+    (RFC 9309). Comments, empty rules and wildcard rules are left out.
+    Paths are returned once each, in order of appearance.
+    """
+    found = {}
+    for path in ROBOTS_RULE.findall(text):
+        if path and "*" not in path:
+            found[path] = None
+    return list(found)
+
+
+def get_robots_txt(
+    client: httpx.Client, target: str, response: httpx.Response
+) -> None:
+    """Fetch the site's robots.txt and add the URLs of its rules to the
+    robots dataset.
 
     Args:
         target (str): URL to be checked.
-        response (object): Response object containing data to check.
+        response (object): Response for the page itself (not used; kept so
+            every check has the same signature).
     """
     cprint("[*]Checking for Robots.txt", "yellow")
-    url = target
-    target = "{0.scheme}://{0.netloc}/".format(urlsplit(url))
-    client.get(target + "robots.txt")
-    print(target + "robots.txt")
+    base = "{0.scheme}://{0.netloc}".format(urlsplit(target))
+    robots_url = base + "/robots.txt"
+    print(robots_url)
+    robots_resp = client.get(robots_url)
+    if robots_resp.status_code != 200:
+        cprint("NO Robots.txt found", "blue")
+        return
 
-    matches = re.findall(r"Allow: (.*)|Disallow: (.*)", decode_body(response, response.content))
-    for match in matches:
-        match = "".join(match)
-        if "*" not in match:
-            url = target + match
-            robots.add(url)
-        cprint("Robots.txt found", "blue")
-        print(robots)
+    paths = find_robots_paths(decode_body(robots_resp, robots_resp.content))
+    cprint("Robots.txt found", "blue")
+    for path in paths:
+        robots.add(base + "/" + path.lstrip("/"))
+    print("ROBOTS ENTRIES: ", len(paths))
+    for path in paths:
+        print("ROBOTS: ", base + "/" + path.lstrip("/"))
 
 
 def find_intel(text: str) -> list[str]:
