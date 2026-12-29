@@ -27,7 +27,7 @@ def test_exports_stay_in_output_directory(tmp_path, title):
             tree.load()
             tree.save()
             tree.saveJSON()
-            with patch.object(client, "get", side_effect=AssertionError("root fetched twice")):
+            with patch.object(client, "send", side_effect=AssertionError("root fetched twice")):
                 fetch_html(client, "http://example.test", tree, save_html=True)
             files = list(output.iterdir())
             assert len(files) == 3

@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlsplit
 from bs4 import BeautifulSoup
 from termcolor import cprint
 
+from torbot.modules.fetch import fetch_response, probe
 from torbot.modules.linktree import LinkTree
 from torbot.modules.parsing import decode_body, parse_html
 
@@ -70,7 +71,7 @@ def execute_all(
             attempts to terminal.
     """
 
-    resp = client.get(url=link)
+    resp = fetch_response(client, link)
     soup = parse_html(decode_body(resp, resp.content))
     validation_functions = [
         get_robots_txt,
@@ -97,7 +98,7 @@ def fetch_html(
 ) -> None:
     html = tree.root_html if link == tree.root else None
     if html is None:
-        resp = client.get(url=link)
+        resp = fetch_response(client, link)
         html = decode_body(resp, resp.content)
     soup = parse_html(html)
 
@@ -139,7 +140,7 @@ def get_robots_txt(client: httpx.Client, target: str, response: str) -> None:
     cprint("[*]Checking for Robots.txt", "yellow")
     url = target
     target = "{0.scheme}://{0.netloc}/".format(urlsplit(url))
-    client.get(target + "robots.txt")
+    probe(client, target + "robots.txt")
     print(target + "robots.txt")
 
     matches = re.findall(r"Allow: (.*)|Disallow: (.*)", decode_body(response, response.content))
@@ -194,7 +195,7 @@ def get_dot_git(client: httpx.Client, target: str, response: str) -> None:
     cprint("[*]Checking for .git folder", "yellow")
     url = target
     target = "{0.scheme}://{0.netloc}/".format(urlsplit(url))
-    resp = client.get(target + "/.git/config")
+    resp = probe(client, target + "/.git/config")
     if resp.status_code != 404:
         cprint("Alert!", "red")
         cprint(".git folder exposed publicly", "red")
@@ -336,7 +337,7 @@ def get_dot_svn(client: httpx.Client, target: str, response: str) -> None:
     cprint("[*]Checking for .svn folder", "yellow")
     url = target
     target = "{0.scheme}://{0.netloc}/".format(urlsplit(url))
-    resp = client.get(target + "/.svn/entries")
+    resp = probe(client, target + "/.svn/entries")
     if resp.status_code != 404:
         cprint("Alert!", "red")
         cprint(".SVN folder exposed publicly", "red")
@@ -354,7 +355,7 @@ def get_dot_htaccess(client: httpx.Client, target: str, response: str) -> None:
     cprint("[*]Checking for .htaccess", "yellow")
     url = target
     target = "{0.scheme}://{0.netloc}/".format(urlsplit(url))
-    resp = client.get(target + "/.htaccess")
+    resp = probe(client, target + "/.htaccess")
     if resp.status_code == 403:
         cprint("403 Forbidden", "blue")
     elif resp.status_code != 404 and resp.status_code != 500:

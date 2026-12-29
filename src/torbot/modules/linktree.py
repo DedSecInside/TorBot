@@ -21,12 +21,9 @@ from treelib import Node, Tree
 
 from .color import color
 from .config import project_root_directory
+from .fetch import MAX_RESPONSE_BYTES, RequestError, fetch_response
 from .nlp.main import classify
 from .parsing import decode_body, parse_html
-
-
-class RequestError(Exception):
-    """Raised when a page request fails during crawling."""
 
 
 class LinkNode(Node):
@@ -55,7 +52,7 @@ class LinkNode(Node):
 
 class LinkTree(Tree):
     MAX_PAGES = 100
-    MAX_RESPONSE_BYTES = 1024 * 1024
+    MAX_RESPONSE_BYTES = MAX_RESPONSE_BYTES
 
     def __init__(self, url: str, depth: int, client: httpx.Client) -> None:
         super().__init__()
@@ -121,23 +118,13 @@ class LinkTree(Tree):
 
     def _fetch_page(self, url: str) -> tuple[str, int]:
         try:
-            with self._client.stream(
-                "GET", url, headers={"Accept-Encoding": "identity"}, follow_redirects=False
-            ) as response:
-                # Reject unsolicited compression before HTTPX can inflate a chunk.
-                if response.headers.get("Content-Encoding", "identity").lower() != "identity":
-                    raise RequestError("unsupported compressed response")
-                body = bytearray()
-                for chunk in response.iter_bytes():
-                    if len(chunk) > self.MAX_RESPONSE_BYTES - len(body):
-                        raise RequestError("response exceeds crawl byte limit")
-                    body.extend(chunk)
-                if not body:
-                    raise RequestError("empty response")
-                return decode_body(response, body), response.status_code
+            response = fetch_response(self._client, url, self.MAX_RESPONSE_BYTES)
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             logging.warning("Skipping URL %s due to request error: %s", url, exc)
             raise RequestError(str(exc)) from exc
+        if not response.content:
+            raise RequestError("empty response")
+        return decode_body(response, response.content), response.status_code
 
     def to_crawl_result(
         self,
