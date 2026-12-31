@@ -1,0 +1,40 @@
+{
+  "cancelled": false,
+  "diagnostics": {},
+  "durationMs": 2780,
+  "endedAt": "2026-12-21T03:41:09.669361Z",
+  "engine": "torbot",
+  "engineVersion": "4.4.0",
+  "pages": [
+    {
+      "classification": {
+        "accuracy": 0.4021046332325131,
+        "label": "Streaming Services"
+      },
+      "contacts": [],
+      "content": {
+        "mediaType": "text/plain",
+        "sha256": "06fe21c5fbf716d5b7fc1ef87cd418a375d9523ad36a951a1e3182a8f42526af",
+        "text": "Example Domain This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes."
+      },
+      "depth": 0,
+      "errorCategory": null,
+      "links": [],
+      "outcome": "fetched",
+      "parentUrl": null,
+      "skippedReason": null,
+      "status": 200,
+      "title": "Example Domain",
+      "url": "https://example.com"
+    }
+  ],
+  "runId": "d0c20f17-e837-40fb-a782-30e8b6ec4f83",
+  "schemaVersion": 1,
+  "settings": {
+    "maxDepth": 0,
+    "usesTor": false
+  },
+  "startedAt": "2026-12-21T03:41:06.903466Z",
+  "target": "https://example.com/",
+  "terminalStatus": "completed"
+}
