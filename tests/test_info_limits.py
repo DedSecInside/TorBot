@@ -33,13 +33,16 @@ def test_status_checks_do_not_read_the_body(capsys):
     def respond(request):
         if request.url.path == "/":
             return httpx.Response(200, text="<title>page</title>")
+        if request.url.path == "/robots.txt":
+            # robots.txt is read (with the byte limit) because its rules are used.
+            return httpx.Response(404)
         body = bodies[request.url.path] = Endless()
         return httpx.Response(200, stream=body)
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         execute_all(client, SITE)
 
-    assert len(bodies) == 4
+    assert len(bodies) == 3
     assert all(body.sent == 0 and body.closed for body in bodies.values())
     out = capsys.readouterr().out
     assert ".git folder exposed publicly" in out
