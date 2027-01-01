@@ -220,7 +220,7 @@ sets this up once:
 ### Publishing by hand
 
 The workflow runs `scripts/publish.sh`, which uploads with
-[upm](https://github.com/KingAkeem/upm). To run it yourself you need git and Go 1.20
+[upm](https://github.com/KingAkeem/upm). To run it yourself you need Go 1.20
 or newer. Install the Python release tools in their own virtual environment,
 because the `packaging` version pinned in `requirements.txt` is too old for
 `twine check`:
