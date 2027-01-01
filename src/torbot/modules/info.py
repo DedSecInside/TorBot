@@ -133,6 +133,12 @@ def display_headers(response):
 ROBOTS_RULE = re.compile(r"^[ \t]*(?:allow|disallow)[ \t]*:[ \t]*([^#\s]*)", re.I | re.M)
 
 
+def printable(text: str) -> str:
+    """``text`` without control characters, so a hostile site cannot inject
+    terminal escape sequences (ESC, or 8-bit ones such as U+009B) into the output."""
+    return "".join(ch for ch in text if ch.isprintable())
+
+
 def find_robots_paths(text: str) -> list[str]:
     """Paths named by ``Allow``/``Disallow`` rules in a robots.txt body.
 
@@ -144,9 +150,7 @@ def find_robots_paths(text: str) -> list[str]:
     # RFC 9309 also allows a bare CR as a line ending.
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     for path in ROBOTS_RULE.findall(text):
-        # Drop control characters so a hostile site cannot inject terminal
-        # escape sequences into the output.
-        path = "".join(ch for ch in path if ch.isprintable())
+        path = printable(path)
         if path and "*" not in path:
             found[path] = None
     return list(found)
@@ -176,11 +180,8 @@ def get_robots_txt(
         cprint(f"Robots.txt not read: {error}", "blue")
         return
     if robots_resp.is_redirect:
-        cprint(
-            "Robots.txt redirects to "
-            f"{robots_resp.headers.get('location', 'another address')}; not followed",
-            "blue",
-        )
+        location = printable(robots_resp.headers.get("location", "another address"))
+        cprint(f"Robots.txt redirects to {location}; not followed", "blue")
         return
     if robots_resp.status_code != 200:
         cprint("NO Robots.txt found", "blue")

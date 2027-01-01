@@ -124,3 +124,21 @@ def test_compressed_robots_txt_is_reported(capsys):
 
     assert info.robots == set()
     assert "Robots.txt not read: unsupported compressed response" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("status, location, printed", [
+    (300, b"/x\x1b[2J\x9b\x07end", "/x[2Jend"),
+    (304, b"/x\x1b[2J\x9b\x07end", "/x[2Jend"),
+    (399, b"/x\x1b[2J\x9b\x07end", "/x[2Jend"),
+    # httpx already refuses ESC in a real redirect status, but not the 8-bit control character
+    (301, b"/x\x9bend", "/xend"),
+])
+def test_redirect_target_is_printed_without_control_characters(capsys, status, location, printed):
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(status, headers=[(b"location", location)])
+    ))
+    get_robots_txt(client, "http://example.com/", None)
+
+    out = capsys.readouterr().out
+    assert not any(ch in out for ch in "\x1b\x9b\x07")
+    assert f"redirects to {printed}; not followed" in out
