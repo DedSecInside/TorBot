@@ -2,6 +2,19 @@
 --------------------
 All notable changes to this project will be documented in this file.
 
+## 4.5.0 - 2027-01-01
+
+### Added
+- `--info` now detects Nano (XNO) addresses and SegWit and Taproot (`bc1`) Bitcoin addresses.
+- Releases are published to PyPI by a GitHub Actions workflow, using [upm](https://github.com/KingAkeem/upm) and PyPI trusted publishing.
+
+### Fixed
+- `--info` reports only Bitcoin addresses with a valid checksum, and counts each one once.
+- The Docker image now builds from the local source and runs the installed `torbot` command.
+
+### Security
+- `--info` and the HTML export fallback now apply the crawler's limits to responses: at most 1 MiB, and no compressed responses.
+
 ## 4.4.1 - 2026-12-23
 
 ### Fixed
