@@ -201,6 +201,48 @@ We welcome contributions to this project! Here are a few guidelines to follow:
 4. Make sure to add appropriate documentation for any new features or changes.
 5. When submitting a pull request, please provide a detailed description of the changes made.
 
+## Releasing
+
+Releases are published to PyPI by
+[`.github/workflows/publish.yml`](.github/workflows/publish.yml). Update the version
+in `pyproject.toml`, merge it to `dev`, then publish a GitHub release tagged `v`
+followed by that version, such as `v4.5.0`. Pre-releases are not published.
+
+The workflow uses PyPI trusted publishing, so no API token is stored. A maintainer
+sets this up once:
+
+1. On PyPI, open the `torbot` project's publishing settings and add a GitHub
+   publisher: owner `DedSecInside`, repository `TorBot`, workflow `publish.yml`,
+   environment `pypi`.
+2. On GitHub, create an environment named `pypi`. Add required reviewers if each
+   release should be approved before it is published.
+
+### Publishing by hand
+
+The workflow runs `scripts/publish.sh`, which uploads with
+[upm](https://github.com/KingAkeem/upm). To run it yourself you need Go 1.20
+or newer. Install the Python release tools in their own virtual environment,
+because the `packaging` version pinned in `requirements.txt` is too old for
+`twine check`:
+
+```sh
+python3 -m venv ~/.venvs/torbot-release
+source ~/.venvs/torbot-release/bin/activate
+python -m pip install build twine
+```
+
+Build and validate without uploading:
+
+```sh
+scripts/publish.sh --check
+```
+
+Publish with a PyPI API token in `TWINE_PASSWORD`, `.pypirc`, or your keyring:
+
+```sh
+scripts/publish.sh
+```
+
 ## References
 
     1.  M. Glassman and M. J. Kang, “Intelligence in the internet age: The emergence and evolution of Open Source Intelligence (OSINT),” Comput. Human Behav., vol. 28, no. 2, pp. 673–682, 2012.
