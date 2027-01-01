@@ -203,10 +203,27 @@ We welcome contributions to this project! Here are a few guidelines to follow:
 
 ## Releasing
 
-Maintainers publish releases to PyPI with [upm](https://github.com/KingAkeem/upm),
-run through `scripts/publish.sh`. It needs git and Go 1.20 or newer. Install the
-Python release tools in their own virtual environment, because the `packaging`
-version pinned in `requirements.txt` is too old for `twine check`:
+Releases are published to PyPI by
+[`.github/workflows/publish.yml`](.github/workflows/publish.yml). Update the version
+in `pyproject.toml`, merge it to `dev`, then publish a GitHub release tagged `v`
+followed by that version, such as `v4.5.0`. Pre-releases are not published.
+
+The workflow uses PyPI trusted publishing, so no API token is stored. A maintainer
+sets this up once:
+
+1. On PyPI, open the `torbot` project's publishing settings and add a GitHub
+   publisher: owner `DedSecInside`, repository `TorBot`, workflow `publish.yml`,
+   environment `pypi`.
+2. On GitHub, create an environment named `pypi`. Add required reviewers if each
+   release should be approved before it is published.
+
+### Publishing by hand
+
+The workflow runs `scripts/publish.sh`, which uploads with
+[upm](https://github.com/KingAkeem/upm). To run it yourself you need git and Go 1.20
+or newer. Install the Python release tools in their own virtual environment,
+because the `packaging` version pinned in `requirements.txt` is too old for
+`twine check`:
 
 ```sh
 python3 -m venv ~/.venvs/torbot-release
@@ -214,7 +231,7 @@ source ~/.venvs/torbot-release/bin/activate
 python -m pip install build twine
 ```
 
-Update the version in `pyproject.toml`, then build and validate without uploading:
+Build and validate without uploading:
 
 ```sh
 scripts/publish.sh --check
